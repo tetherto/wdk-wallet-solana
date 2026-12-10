@@ -345,10 +345,6 @@ export type SolanaWalletConfig = {
      */
     provider?: string | SolanaRpc | (string | SolanaRpc)[];
     /**
-     * - Deprecated alias for `provider`. If both are set, `provider` takes precedence.
-     */
-    rpcUrl?: string | string[];
-    /**
      * - The commitment level (default: 'confirmed').
      */
     commitment?: Commitment;
