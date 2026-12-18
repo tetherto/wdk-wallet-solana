@@ -99,6 +99,28 @@ const quote = await account.quoteTransfer({ token, recipient, amount: 1000000n }
 await account.transfer({ token, recipient, amount: 1000000n }, { memo: 'invoice 42' })
 ```
 
+## Broadcast Failures
+
+When the RPC call that broadcasts a signed transaction fails, `sendTransaction` and `transfer`
+throw a `BroadcastError` (a `ProviderError`) that carries the transaction's `signature`, its id,
+with the original error as `cause`. Its `reason` tells the two outcomes apart:
+
+- `BROADCAST_REFUSED`: the RPC node refused the transaction, for example because the preflight
+  simulation failed. It was not forwarded to the network.
+- `BROADCAST_OUTCOME_UNKNOWN`: any other failure, such as a timeout. The transaction may still
+  land, so look up its signature before sending it again.
+
+```javascript
+try {
+  await account.sendTransaction(tx)
+} catch (error) {
+  if (error instanceof BroadcastError && error.reason === 'BROADCAST_OUTCOME_UNKNOWN') {
+    const receipt = await account.getTransactionReceipt(error.signature)
+    // ...
+  }
+}
+```
+
 ## Compatibility
 
 - **Solana Mainnet Beta**
