@@ -125,6 +125,7 @@ export default class WalletAccountSolana extends WalletAccountReadOnlySolana imp
      * @throws {DisposalError} If the wallet account has been disposed.
      * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      * @throws {MaximumFeeExceededError} If the transaction's cost exceeds the maximum transaction fee option.
+     * @throws {BroadcastError} If the provider fails to broadcast the transaction.
      */
     sendTransaction(tx: SolanaTransaction | FullySignedTransaction): Promise<TransactionResult>;
     /** @private */
@@ -176,6 +177,7 @@ export default class WalletAccountSolana extends WalletAccountReadOnlySolana imp
      * @throws {DisposalError} If the wallet account has been disposed.
      * @throws {ProviderRequiredError} If the wallet is not connected to a provider.
      * @throws {MaximumFeeExceededError} If the transfer's cost exceeds the maximum transfer fee option.
+     * @throws {BroadcastError} If the provider fails to broadcast the transfer.
      */
     transfer(options: TransferOptions, solanaOptions?: SolanaTransferOptions): Promise<TransferResult>;
     /**

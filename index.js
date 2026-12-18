@@ -45,6 +45,7 @@ export { default as WalletAccountReadOnlySolana } from './src/wallet-account-rea
 export { default as WalletAccountSolana } from './src/wallet-account-solana.js'
 
 export {
+  BroadcastError,
   ConfidentialTransferNotSupportedError,
   FrozenTokenAccountError,
   NonTransferableTokenError,

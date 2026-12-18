@@ -40,20 +40,25 @@ import {
 } from '@solana/signers'
 import { address, getPublicKeyFromAddress } from '@solana/addresses'
 import { verifySignature } from '@solana/keys'
-import { getBase64EncodedWireTransaction, getTransactionDecoder } from '@solana/transactions'
+import { getBase64EncodedWireTransaction, getSignatureFromTransaction, getTransactionDecoder } from '@solana/transactions'
 import { getBase58Decoder, getBase64Decoder, getBase64Encoder } from '@solana/codecs'
 import { LEGACY_MEMO_PROGRAM_ADDRESS_V3, getAddMemoInstruction } from '@solana-program/memo'
 import { SYSTEM_PROGRAM_ADDRESS, getTransferSolInstruction } from '@solana-program/system'
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token'
 import { getExtensionEncoder, TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022'
-import { DisposalError } from '@tetherto/wdk-wallet'
+import {
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
+  SolanaError
+} from '@solana/errors'
+import { DisposalError, ProviderError } from '@tetherto/wdk-wallet'
 import * as bip39 from 'bip39'
 
 import WalletManagerSolana from '../src/wallet-manager-solana.js'
 import WalletAccountSolana from '../src/wallet-account-solana.js'
 import WalletAccountReadOnlySolana from '../src/wallet-account-read-only-solana.js'
 import SeedSignerSolana from '../src/signers/seed-signer-solana.js'
-import { NonTransferableTokenError } from '../src/errors.js'
+import { BroadcastError, NonTransferableTokenError } from '../src/errors.js'
 
 const TEST_SEED_PHRASE =
   'test walk nut penalty hip pave soap entry language right filter choice'
@@ -77,6 +82,14 @@ const ACCOUNT_1 = {
 const ACCOUNT_2_ADDRESS = 'Grwp8oDHgAD8PVSS51pWGCY5QRM3hqiH8QcbPRAEUABq'
 
 const ACCOUNT_2_PRIVATE_KEY = '2134fafcef38e950147d1b8f396a6f0f0a4bf3993a073eb497ae1b335037f692'
+
+// Reads the signature of the transaction handed to a mocked rpc's sendTransaction.
+function getBroadcastSignature (mockRpc) {
+  const [encodedTransaction] = mockRpc.sendTransaction.mock.calls[0]
+  const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(encodedTransaction))
+
+  return getSignatureFromTransaction(transaction)
+}
 
 const COIN_NODE_PATH = "m/44'/501'"
 
@@ -826,6 +839,84 @@ describe('WalletAccountSolana', () => {
       })
     })
 
+    describe('Broadcast Failures', () => {
+      const TX = { to: RECIPIENT_ADDRESS, value: 1000000n }
+
+      beforeEach(() => {
+        mockRpc.getFeeForMessage.mockReturnValue({
+          send: jest.fn().mockResolvedValue({ value: MOCK_FEE })
+        })
+
+        account._rpc = mockRpc
+      })
+
+      it('should throw a broadcast error with an unknown outcome and the signature if the rpc call fails', async () => {
+        const rpcError = new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
+          headers: new Headers(),
+          message: 'Gateway Timeout',
+          statusCode: 504
+        })
+        mockRpc.sendTransaction.mockReturnValue({
+          send: jest.fn().mockRejectedValue(rpcError)
+        })
+
+        const error = await account.sendTransaction(TX).catch(error => error)
+
+        expect(error).toBeInstanceOf(BroadcastError)
+        expect(error).toBeInstanceOf(ProviderError)
+        expect(error.reason).toBe('BROADCAST_OUTCOME_UNKNOWN')
+        expect(error.signature).toBe(getBroadcastSignature(mockRpc))
+        expect(error.cause).toBe(rpcError)
+      })
+
+      it('should throw a broadcast error with an unknown outcome if the request never gets an answer', async () => {
+        const networkError = new TypeError('fetch failed')
+        mockRpc.sendTransaction.mockReturnValue({
+          send: jest.fn().mockRejectedValue(networkError)
+        })
+
+        const error = await account.sendTransaction(TX).catch(error => error)
+
+        expect(error).toBeInstanceOf(BroadcastError)
+        expect(error.reason).toBe('BROADCAST_OUTCOME_UNKNOWN')
+        expect(error.signature).toBe(getBroadcastSignature(mockRpc))
+        expect(error.cause).toBe(networkError)
+      })
+
+      it('should throw a refused broadcast error with the signature if the preflight check fails', async () => {
+        const preflightError = new SolanaError(SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE, {
+          __serverMessage: 'Transaction simulation failed: Blockhash not found',
+          accounts: null,
+          logs: [],
+          returnData: null,
+          unitsConsumed: 0n
+        })
+        mockRpc.sendTransaction.mockReturnValue({
+          send: jest.fn().mockRejectedValue(preflightError)
+        })
+
+        const error = await account.sendTransaction(TX).catch(error => error)
+
+        expect(error).toBeInstanceOf(BroadcastError)
+        expect(error.reason).toBe('BROADCAST_REFUSED')
+        expect(error.signature).toBe(getBroadcastSignature(mockRpc))
+        expect(error.cause).toBe(preflightError)
+      })
+
+      it('should keep the signature when an already-signed transaction fails to broadcast', async () => {
+        mockRpc.sendTransaction.mockReturnValue({
+          send: jest.fn().mockRejectedValue(new TypeError('fetch failed'))
+        })
+
+        const signedTransaction = await account.signTransaction(TX)
+
+        const error = await account.sendTransaction(signedTransaction).catch(error => error)
+
+        expect(error).toBeInstanceOf(BroadcastError)
+        expect(error.signature).toBe(getSignatureFromTransaction(signedTransaction))
+      })
+    })
+
     describe('Fee Estimation', () => {
       it('should estimate and return transaction fee', async () => {
         mockRpc.getFeeForMessage.mockReturnValue({
@@ -1511,6 +1602,32 @@ describe('WalletAccountSolana', () => {
         expect(result.hash).toBe(MOCK_SIGNATURE)
         expect(result.fee).toBe(BigInt(MOCK_FEE))
         expect(mockRpc.sendTransaction).toHaveBeenCalled()
+      })
+
+      it('should throw a broadcast error with the signature if the transfer fails to broadcast', async () => {
+        mockRpc.getAccountInfo.mockReturnValue({
+          send: jest.fn().mockResolvedValue({
+            value: createTokenAccount()
+          })
+        })
+        mockRpc.getFeeForMessage.mockReturnValue({
+          send: jest.fn().mockResolvedValue({ value: MOCK_FEE })
+        })
+        mockRpc.sendTransaction.mockReturnValue({
+          send: jest.fn().mockRejectedValue(new TypeError('fetch failed'))
+        })
+
+        account._rpc = mockRpc
+
+        const error = await account.transfer({
+          token: USDT_MINT_ADDRESS,
+          recipient: SYSTEM_PROGRAM_ADDRESS,
+          amount: 1000000n
+        }).catch(error => error)
+
+        expect(error).toBeInstanceOf(BroadcastError)
+        expect(error.reason).toBe('BROADCAST_OUTCOME_UNKNOWN')
+        expect(error.signature).toBe(getBroadcastSignature(mockRpc))
       })
 
       it('should send an SPL token transfer carrying a memo', async () => {
