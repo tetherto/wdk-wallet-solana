@@ -17,6 +17,7 @@
 import {
   assertIsFullySignedTransaction,
   getBase64EncodedWireTransaction,
+  getSignatureFromTransaction,
   getTransactionDecoder,
   getTransactionEncoder
 } from '@solana/transactions'
@@ -24,12 +25,22 @@ import { getCompiledTransactionMessageDecoder, setTransactionMessageFeePayer } f
 import { partiallySignTransactionMessageWithSigners } from '@solana/signers'
 import { address } from '@solana/addresses'
 import { getBase64Decoder } from '@solana/codecs'
+import {
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__INVALID_PARAMS,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_PRECOMPILE_VERIFICATION_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_SIGNATURE_LEN_MISMATCH,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_SIGNATURE_VERIFICATION_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION
+} from '@solana/errors'
 
 import { DisposalError, MaximumFeeExceededError, ProviderRequiredError, ValueError } from '@tetherto/wdk-wallet'
 
 import WalletAccountReadOnlySolana from './wallet-account-read-only-solana.js'
 import SeedSignerSolana, { BIP_44_SOL_DERIVATION_PATH_PREFIX } from './signers/seed-signer-solana.js'
 import PrivateKeySignerSolana from './signers/private-key-signer-solana.js'
+import { BroadcastError } from './errors.js'
 
 /**
  * @template TSignedTransaction
@@ -57,6 +68,17 @@ import PrivateKeySignerSolana from './signers/private-key-signer-solana.js'
  */
 
 const DEFAULT_ACCOUNT_PATH = "0'/0'"
+
+// The errors with which the RPC node refuses a transaction before forwarding it to the leader: it failed to decode,
+// failed signature or precompile verification, or failed the preflight simulation.
+const BROADCAST_REFUSED_CODES = [
+  SOLANA_ERROR__JSON_RPC__INVALID_PARAMS,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_PRECOMPILE_VERIFICATION_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_SIGNATURE_LEN_MISMATCH,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_TRANSACTION_SIGNATURE_VERIFICATION_FAILURE,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_UNSUPPORTED_TRANSACTION_VERSION
+]
 
 /** @implements {IWalletAccount<FullySignedTransaction>} */
 export default class WalletAccountSolana extends WalletAccountReadOnlySolana {
@@ -340,8 +362,18 @@ export default class WalletAccountSolana extends WalletAccountReadOnlySolana {
 
   /** @private */
   async _broadcastSignedTransaction (signedTransaction) {
+    const signature = getSignatureFromTransaction(signedTransaction)
     const encodedTransaction = getBase64EncodedWireTransaction(signedTransaction)
-    return await this._rpc.sendTransaction(encodedTransaction, { encoding: 'base64' }).send()
+
+    try {
+      return await this._rpc.sendTransaction(encodedTransaction, { encoding: 'base64' }).send()
+    } catch (error) {
+      if (BROADCAST_REFUSED_CODES.some(code => isSolanaError(error, code))) {
+        throw new BroadcastError(`The provider refused the transaction ${signature}.`, { reason: 'BROADCAST_REFUSED', signature, cause: error })
+      }
+
+      throw new BroadcastError(`The broadcast of the transaction ${signature} failed; it may still land.`, { reason: 'BROADCAST_OUTCOME_UNKNOWN', signature, cause: error })
+    }
   }
 
   /**
