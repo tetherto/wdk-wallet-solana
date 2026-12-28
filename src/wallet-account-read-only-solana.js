@@ -16,8 +16,6 @@
 
 import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, ValueError } from '@tetherto/wdk-wallet'
 
-import FailoverProvider from '@tetherto/wdk-failover-provider'
-
 import { address, getPublicKeyFromAddress } from '@solana/addresses'
 import { createSolanaRpc } from '@solana/rpc'
 import { pipe } from '@solana/functional'
@@ -61,6 +59,7 @@ import {
   NonTransferableTokenError,
   TransferHookNotSupportedError
 } from './errors.js'
+import createFailoverRpc from './failover-rpc.js'
 import { isSignature, verifySignature } from '@solana/keys'
 import { createNoopSigner } from '@solana/signers'
 
@@ -127,7 +126,7 @@ import { createNoopSigner } from '@solana/signers'
  * The configuration of a Solana wallet.
  *
  * @typedef {Object} SolanaWalletConfig
- * @property {string | SolanaRpc | (string | SolanaRpc)[]} [provider] - The Solana RPC url or an already-built Solana RPC client. It's also possible to provide an array of these instead. In such case, connection errors will cause the wallet to automatically fallback on the next provider in the list. An already-built client is reused as-is, which lets a manager share a single client across all the accounts it creates.
+ * @property {string | SolanaRpc | (string | SolanaRpc)[]} [provider] - The Solana RPC url or an already-built Solana RPC client. It's also possible to provide an array of these instead. In such case, transport errors (network errors and http error statuses) will cause the wallet to automatically fallback on the next provider in the list; transaction broadcasts only fall back when the request never reached the node (e.g. connection refused), so that a transaction is never sent to a second node. An already-built client is reused as-is, which lets a manager share a single client across all the accounts it creates.
  * @property {Commitment} [commitment] - The commitment level (default: 'confirmed').
  * @property {number} [retries] - If set and if 'provider' is a list of urls, the number of additional retry attempts after the initial call fails. Total attempts = `1 + retries`. For example, `retries: 3` with 4 providers will try each provider once before throwing. If `retries` exceeds the number of providers, the failover will loop back and retry already-failed providers in round-robin order (default: 3).
  * @property {number | bigint} [transferMaxFee] - Maximum allowed fee in lamports for transfer operations.
@@ -534,13 +533,7 @@ export default class WalletAccountReadOnlySolana extends WalletAccountReadOnly {
         return undefined
       }
 
-      const failoverProvider = new FailoverProvider({ retries })
-
-      for (const entry of provider) {
-        failoverProvider.addProvider(toOption(entry))
-      }
-
-      return failoverProvider.initialize()
+      return createFailoverRpc(provider.map(toOption), retries)
     }
 
     if (provider) {
