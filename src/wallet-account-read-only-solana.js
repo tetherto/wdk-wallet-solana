@@ -16,8 +16,6 @@
 
 import { WalletAccountReadOnly, NoSuchElementError, ProviderRequiredError, ValueError } from '@tetherto/wdk-wallet'
 
-import FailoverProvider from '@tetherto/wdk-failover-provider'
-
 import { address, getPublicKeyFromAddress } from '@solana/addresses'
 import { createSolanaRpc } from '@solana/rpc'
 import { pipe } from '@solana/functional'
@@ -61,6 +59,7 @@ import {
   NonTransferableTokenError,
   TransferHookNotSupportedError
 } from './errors.js'
+import createFailoverRpc from './failover-rpc.js'
 import { isSignature, verifySignature } from '@solana/keys'
 import { createNoopSigner } from '@solana/signers'
 
@@ -534,13 +533,7 @@ export default class WalletAccountReadOnlySolana extends WalletAccountReadOnly {
         return undefined
       }
 
-      const failoverProvider = new FailoverProvider({ retries })
-
-      for (const entry of provider) {
-        failoverProvider.addProvider(toOption(entry))
-      }
-
-      return failoverProvider.initialize()
+      return createFailoverRpc(provider.map(toOption), retries)
     }
 
     if (provider) {
