@@ -18,9 +18,6 @@ import * as bip39 from 'bip39'
 import HDKey, { HARDENED_OFFSET } from 'micro-key-producer/slip10.js'
 import { getAddressDecoder } from '@solana/addresses'
 
-// eslint-disable-next-line camelcase
-import { sodium_memzero } from 'sodium-universal'
-
 import * as curve from '@noble/ed25519'
 
 import { DisposalError, ValueError } from '@tetherto/wdk-wallet'
@@ -41,8 +38,8 @@ export const BIP_44_SOL_DERIVATION_PATH_PREFIX = "m/44'/501'"
  * @param {HDKey} node - The HD node.
  */
 function scrub (node) {
-  sodium_memzero(node.privateKey)
-  sodium_memzero(node.chainCode)
+  node.privateKey.fill(0)
+  node.chainCode.fill(0)
 }
 
 /**
@@ -114,7 +111,7 @@ export default class SeedSignerSolana {
       }
     } finally {
       if (ownsSeed) {
-        sodium_memzero(seed)
+        seed.fill(0)
       }
     }
 

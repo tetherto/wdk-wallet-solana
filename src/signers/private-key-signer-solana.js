@@ -17,9 +17,6 @@
 import { getAddressDecoder } from '@solana/addresses'
 import { getBase58Encoder } from '@solana/codecs'
 
-// eslint-disable-next-line camelcase
-import { sodium_memcmp, sodium_memzero } from 'sodium-universal'
-
 import * as curve from '@noble/ed25519'
 
 import { DisposalError, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
@@ -54,7 +51,7 @@ function decodePrivateKeyString (privateKey) {
       return bytes
     }
 
-    sodium_memzero(bytes)
+    bytes.fill(0)
   }
 
   throw new ValueError(INVALID_PRIVATE_KEY_MESSAGE)
@@ -77,10 +74,11 @@ function copyPrivateKey (bytes) {
     throw new ValueError(INVALID_PRIVATE_KEY_MESSAGE)
   }
 
-  const privateKey = Uint8Array.from(bytes.subarray(0, 32))
+  const privateKey = Uint8Array.from({ length: 32 }, (_, i) => bytes[i])
+  const publicKey = curve.getPublicKey(privateKey)
 
-  if (!sodium_memcmp(curve.getPublicKey(privateKey), bytes.subarray(32))) {
-    sodium_memzero(privateKey)
+  if (publicKey.some((byte, i) => byte !== bytes[32 + i])) {
+    privateKey.fill(0)
     throw new ValueError('The secret key\'s public key does not match its private key.')
   }
 
@@ -114,7 +112,7 @@ export default class PrivateKeySignerSolana {
     if (typeof privateKey === 'string') {
       const decoded = decodePrivateKeyString(privateKey)
       key = copyPrivateKey(decoded)
-      sodium_memzero(decoded)
+      decoded.fill(0)
     } else {
       key = copyPrivateKey(privateKey)
     }
@@ -233,7 +231,7 @@ export default class PrivateKeySignerSolana {
    */
   dispose () {
     if (this._rawPrivateKey) {
-      sodium_memzero(this._rawPrivateKey)
+      this._rawPrivateKey.fill(0)
     }
 
     this._rawPrivateKey = undefined
