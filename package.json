@@ -47,8 +47,7 @@
     "@tetherto/wdk-wallet": "1.0.0-beta.28",
     "bare-wdk-runtime": "^3.0.2",
     "bip39": "3.1.0",
-    "micro-key-producer": "0.7.6",
-    "sodium-universal": "5.0.1"
+    "micro-key-producer": "0.7.6"
   },
   "devDependencies": {
     "@solana/kit": "8.3.0",

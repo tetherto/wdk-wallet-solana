@@ -17,9 +17,6 @@
 import { getAddressDecoder } from '@solana/addresses'
 import { getBase58Encoder } from '@solana/codecs'
 
-// eslint-disable-next-line camelcase
-import { sodium_memcmp } from 'sodium-universal'
-
 import * as curve from '@noble/ed25519'
 
 import { DisposalError, UnsupportedOperationError, ValueError } from '@tetherto/wdk-wallet'
@@ -77,9 +74,10 @@ function copyPrivateKey (bytes) {
     throw new ValueError(INVALID_PRIVATE_KEY_MESSAGE)
   }
 
-  const privateKey = Uint8Array.from(bytes.subarray(0, 32))
+  const privateKey = Uint8Array.from({ length: 32 }, (_, i) => bytes[i])
+  const publicKey = curve.getPublicKey(privateKey)
 
-  if (!sodium_memcmp(curve.getPublicKey(privateKey), bytes.subarray(32))) {
+  if (publicKey.some((byte, i) => byte !== bytes[32 + i])) {
     privateKey.fill(0)
     throw new ValueError('The secret key\'s public key does not match its private key.')
   }
